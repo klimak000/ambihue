@@ -86,13 +86,23 @@ classDiagram
 
 ### Setup Light Position
 
-1. Add light configuration:
+1. Add light configuration using the flat `A`–`F` slots in `lights_setup`:
 
     ```yaml
-    your_light_name:
-        id: 2  # light number from Hue Entertainment - manual adjustment
-        positions: [5,6,7]  # indexes of color positions used to calculate the average color
+    lights_setup:
+      A_name: "left"
+      A_id: 0
+      A_positions: [2, 3, 4]
+      B_name: "right"
+      B_id: 1
+      B_positions: [12]
     ```
+
+    `A_name`–`F_name` are optional. Omit each unused letter entirely; the number of supported light slots is six.
+
+    - `_name`: display/configuration name used by the application.
+    - `_id`: light number from the Hue Entertainment area (not the Hue light UUID).
+    - `_positions`: Ambilight indexes averaged for that light.
 
     Positions index `[1-16]` table:
 
@@ -104,20 +114,8 @@ classDiagram
     [0] 0Left  ↑                                               ↓ [16] 3Right
     ```
 
-    Example of config:
-
-    ```yaml
-    lights_setup:
-        left:
-            id: 3
-            positions: [2, 3, 4]
-        right:
-            id: 2
-            positions: [12]
-    ```
-
 1. Use [this video to test colors](https://youtu.be/8u4UzzJZAUg?t=66)
-1. To verify  config run ambihue
+1. To verify config run ambihue
 
     ```bash
     ./ambihue.py --loglevel DEBUG
@@ -136,7 +134,33 @@ classDiagram
 
 1. Click `Options` 3 dots and click `Edit in YAML`
 
+1. For existing installations using the old nested light format, migrate `lights_setup` to the flat `A_name`–`F_name` format:
+
+    ```yaml
+    lights_setup:
+      A_name: "left"
+      A_id: 0
+      A_positions: [2, 3, 4]
+      B_name: "right"
+      B_id: 1
+      B_positions: [12]
+    ```
+
+    Keep only the lights you use. The `_name`, `_id`, and `_positions` fields shown in this YAML are only examples; use the actual `A_name`, `A_id`, `A_positions` pattern for each slot.
+
 1. Copy `userconfig.yaml` from setup stage
+
+   ```text
+   Note: Keep configuration files in sync.
+   ```
+
+   Whenever configuration changes, update all of these consistently:
+
+   - `userconfig.example.yaml` — local configuration template,
+   - `userconfig.yaml` — local configuration and deployed device configuration,
+   - `config.yaml` — Add-on `options` and `schema` sections for Home Assistant.
+
+   Keep the same field names and value types across all three files. Prefer copying the new structure from `userconfig.example.yaml`, filling in device details in `userconfig.yaml`, and mirroring the corresponding structure in `config.yaml`.
 
 
 ### For Developers
