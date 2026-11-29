@@ -142,12 +142,13 @@ class HueEntertainmentGroupKit:
         logger.warning("Stopping Hue Entertainment stream.")
 
         try:
-            if hasattr(streaming, "is_stream_active") and streaming.is_stream_active():
+            streaming_service = getattr(streaming, "_streaming_service", None)
+            if streaming_service is not None and streaming_service.is_stream_active():
                 self._turn_off_lights()
                 time.sleep(0.1)
                 streaming.stop_stream()
-        except (AttributeError, RuntimeError, OSError, ValueError):
-            logger.warning("Hue stream was already stopped or is unavailable.")
+        except Exception:  # pylint: disable=broad-except
+            logger.exception("Hue stream shutdown failed; continuing application shutdown.")
         finally:
             self._streaming = None
             self._light_ids = []

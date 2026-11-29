@@ -11,6 +11,6 @@ urllib3  # use to disable warnings
 # https://github.com/hrdasdominik/hue-entertainment-pykit
 # dependencies: https://github.com/hrdasdominik/hue-entertainment-pykit/blob/main/pyproject.toml
 # hue-entertainment-pykit requires Python<=3.12
-hue-entertainment-pykit
+hue-entertainment-pykit>=0.9.5
 
 # python-mbedtls==2.10.1  # the newest version # https://pypi.org/project/python-mbedtls/2.10.1/
