@@ -4,4 +4,7 @@ ambihue.egg-info
 build
 data/
 logs
+userconfig*.yaml
 userconfig.yaml
+userconfig copy.yaml
+!userconfig.example.yaml
