@@ -7,6 +7,7 @@ import logging
 import time
 from typing import Any, Dict, Tuple
 
+import requests
 from hue_entertainment_pykit import Streaming  # type: ignore  # missing some types
 from hue_entertainment_pykit import Discovery, Entertainment, create_bridge, setup_logs
 
@@ -53,6 +54,10 @@ class HueEntertainmentGroupKit:
         # Add choose Entertainment Area selection logic
         entertainment_config = list(entertainment_configs.values())[config["index"]]
 
+        # Keep track of the actual lights in the entertainment area so we can turn them off
+        # cleanly when the application ends.
+        self._light_ids = self._extract_light_ids(entertainment_config, config)
+
         # Set up the Streaming service
         self._streaming = Streaming(
             self._bridge, entertainment_config, entertainment_service.get_ent_conf_repo()
@@ -75,19 +80,84 @@ class HueEntertainmentGroupKit:
             light_id (int): light ID inside the Entertainment API
             color (Tuple[int, int, int]): tuple for the color RGB8(int)
         """
+        if self._streaming is None:
+            raise RuntimeError("Hue entertainment stream is not active.")
         self._streaming.set_input((*color, light_id))
 
-    def __del__(self) -> None:
-        logger.warning("Stop streaming in 10s ...")
+    def _extract_light_ids(self, entertainment_config: Any, config: Dict[str, Any]) -> list[int]:
+        """Return Streaming channel IDs and print their Hue light names."""
+        light_ids: list[int] = []
 
-        # For the purpose of example sleep is used for all inputs to process before stop_stream is
-        # called
-        # Inputs are set inside Event queue meaning they're on another thread so user can interact
-        # with application continuously
+        services = getattr(entertainment_config, "light_services", [])
+        for channel_id, service in enumerate(services):
+            logger.debug("Processing light service: %s", service)
+
+            rid = getattr(service, "rid", None)
+            if rid is None:
+                continue
+
+            name = str(rid)
+            try:
+                response = requests.get(
+                    f"https://{config['_ip_address']}/clip/v2/resource/light/{rid}",
+                    headers={"hue-application-key": config["_username"]},
+                    verify=False,
+                    timeout=5,
+                )
+                response.raise_for_status()
+                data = response.json().get("data", [])
+                if data:
+                    name = data[0].get("metadata", {}).get("name", rid)
+            except requests.RequestException as exc:
+                logger.warning("Could not fetch name for Hue light %s: %s", rid, exc)
+
+            light_ids.append(channel_id)
+            print(f"Light channel {channel_id}: {name} ({rid})")
+
+        if not light_ids:
+            logger.warning("No light IDs found in entertainment config; blackout will be skipped.")
+
+        return light_ids
+
+    def _turn_off_lights(self) -> None:
+        """Send black values to all lights before stopping the stream."""
+        if self._streaming is None or not self._light_ids:
+            return
+
+        logger.warning("Turning off Hue lights before stream shutdown.")
+        for light_id in self._light_ids:
+            try:
+                self._streaming.set_input((0, 0, 0, light_id))
+            except (AttributeError, RuntimeError, OSError, ValueError):
+                logger.warning("Could not set black color for light %s.", light_id)
+
         time.sleep(0.1)
 
-        # Stop the streaming session
-        self._streaming.stop_stream()
+    def close(self) -> None:
+        """Stop the streaming session and clean up the Hue connection."""
+        streaming = getattr(self, "_streaming", None)
+        if streaming is None:
+            return
+
+        logger.warning("Stopping Hue Entertainment stream.")
+
+        try:
+            streaming_service = getattr(streaming, "_streaming_service", None)
+            if streaming_service is not None and streaming_service.is_stream_active():
+                self._turn_off_lights()
+                time.sleep(0.1)
+                streaming.stop_stream()
+        except Exception:  # pylint: disable=broad-except
+            logger.exception("Hue stream shutdown failed; continuing application shutdown.")
+        finally:
+            self._streaming = None
+            self._light_ids = []
+
+    def __del__(self) -> None:
+        try:
+            self.close()
+        except Exception:  # pylint: disable=broad-except
+            logger.exception("Failed to clean up Hue Entertainment stream.")
 
 
 def detect_hue_entertainment() -> None:

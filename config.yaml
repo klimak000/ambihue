@@ -1,6 +1,6 @@
 ---
 name: AmbiHue
-version: "1.2.0"
+version: "1.4.1"
 slug: ambihue
 description: "ambihue = Ambilight and Hue connected again!"
 url: https://github.com/klimak000/ambihue
@@ -69,6 +69,14 @@ schema:
     D_name: "str"
     D_id: "int"
     D_positions:
+      - "int"
+    E_name: "str"
+    E_id: "int"
+    E_positions:
+      - "int"
+    F_name: "str"
+    F_id: "int"
+    F_positions:
       - "int"
 init: false
 boot: manual

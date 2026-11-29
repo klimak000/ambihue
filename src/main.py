@@ -98,6 +98,7 @@ class AmbiHueMain:
     def _exit(self, exit_code: int = 0) -> None:
         """Exit the AmbiHue application."""
         logger.warning(f"Exiting AmbiHue application {exit_code}.")
+        self._hue.close()
         del self._hue
         del self._tv
         sys.exit(exit_code)
@@ -115,7 +116,15 @@ def verify_tv() -> None:
 def verify_hue() -> None:
     """Verify the Hue Entertainment connection."""
     config = ConfigLoader().get_hue_entertainment()
-    HueEntertainmentGroupKit(config).set_color(0, (255, 0, 0))  # check zero index light
+    hue = HueEntertainmentGroupKit(config)
+    try:
+        hue.set_color(0, (255, 0, 0))  # check zero index light
+        logger.warning(
+            "Hue light set to red for verification. Waiting 10 seconds before turning off."
+        )
+        sleep(10)
+    finally:
+        hue.close()
 
 
 def discover_hue() -> None:

@@ -51,14 +51,14 @@ class ConfigLoader:
         assert isinstance(_ret, dict)
 
         lights = {}
-        for key in ["A", "B", "C", "D"]:  # up to 4 lights
+        for key in ["A", "B", "C", "D", "E", "F"]:  # up to 6 lights
             if f"{key}_name" not in _ret:
                 continue  # skip if no name is provided
 
             name = _ret.get(f"{key}_name")
             id_ = _ret.get(f"{key}_id")
             positions = _ret.get(f"{key}_positions")
-            if name is not None:
+            if name is not None and isinstance(positions, list) and positions:
                 lights[name] = {"id": id_, "positions": positions}
 
         assert isinstance(lights, dict)
