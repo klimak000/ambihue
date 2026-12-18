@@ -79,5 +79,5 @@ LABEL \
     io.hass.name="ambihue" \
     io.hass.arch="$TARGETPLATFORM" \
     io.hass.type="addon" \
-    io.hass.version="2.0.5" \
+    io.hass.version="2.0.6" \
     maintainer="maarnix"

@@ -20,6 +20,9 @@ class AmbiHueMain:
     # Consecutive failed TV polls before the TV is considered offline
     _OFFLINE_AFTER_ERRORS = 5
 
+    # Pause before retrying after the Hue bridge refuses a streaming session
+    _HUE_RETRY_DELAY_S = 10.0
+
     def __init__(self, config_path: Union[str, Path] = "userconfig.yaml") -> None:
         """Initialize the AmbiHue main class."""
         self._config_loader = ConfigLoader(config_path)
@@ -274,7 +277,18 @@ class AmbiHueMain:
                             f"  {light_name}: positions {light_data.get('positions', [])}"
                         )
 
-                self._hue = HueEntertainmentGroupKit(self._config_loader.get_hue_entertainment())
+                try:
+                    self._hue = HueEntertainmentGroupKit(
+                        self._config_loader.get_hue_entertainment()
+                    )
+                except Exception as err:  # pylint: disable=broad-exception-caught
+                    logger.error(
+                        f"Could not start Entertainment session: {err} "
+                        f"- retrying in {self._HUE_RETRY_DELAY_S:.0f}s"
+                    )
+                    self._hue = None
+                    next_frame_time = time.monotonic() + self._HUE_RETRY_DELAY_S
+                    continue
                 logger.warning("Entertainment session started")
 
             for light_name, light_data in self._light_setup.items():

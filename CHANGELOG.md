@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2.0.6] - 2026-12-18
+
+### Fixed
+- Add-on crashed at startup when the Hue bridge refused the streaming
+  (DTLS) handshake with a fatal alert. It now asks the bridge to reset the
+  Entertainment area and retries up to 3 times, and if the bridge still
+  refuses, logs a clear error and retries every 10 seconds instead of exiting
+
 ## [2.0.5] - 2026-12-05
 
 ### Fixed

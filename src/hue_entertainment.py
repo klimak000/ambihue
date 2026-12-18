@@ -17,6 +17,9 @@ logger = logging.getLogger(__name__)
 
 class HueEntertainmentGroupKit:
 
+    _START_ATTEMPTS = 3
+    _RETRY_PAUSE_S = 2.0
+
     def __init__(self, config: Dict[str, Any]) -> None:
         """Initialize the Hue Entertainment Group Kit.
 
@@ -28,6 +31,9 @@ class HueEntertainmentGroupKit:
         """
         if not isinstance(config, dict):
             raise TypeError("Configuration must be a dictionary.")
+
+        # Nothing to tear down until streaming has actually started
+        self._closed = True
 
         # Initialize default logging (WARNING level to reduce thread spam)
         setup_logs(level=logging.WARNING)
@@ -60,17 +66,53 @@ class HueEntertainmentGroupKit:
             )
         entertainment_config = config_list[index]
 
-        # Set up the Streaming service
-        self._streaming = Streaming(
-            self._bridge, entertainment_config, entertainment_service.get_ent_conf_repo()
+        # Start streaming messages to the bridge. The bridge sometimes refuses the
+        # DTLS handshake (e.g. the area is still flagged active after an unclean
+        # shutdown), so reset the area and retry before giving up.
+        last_error: Optional[Exception] = None
+        for attempt in range(1, self._START_ATTEMPTS + 1):
+            streaming = Streaming(
+                self._bridge, entertainment_config, entertainment_service.get_ent_conf_repo()
+            )
+            try:
+                streaming.start_stream()
+            except Exception as err:  # pylint: disable=broad-exception-caught
+                last_error = err
+                logger.warning(
+                    f"Hue streaming handshake failed (attempt {attempt}/{self._START_ATTEMPTS}): "
+                    f"{err}"
+                )
+                self._reset_area(config, entertainment_config.id)
+                if attempt < self._START_ATTEMPTS:
+                    time.sleep(self._RETRY_PAUSE_S)
+                continue
+
+            self._streaming = streaming
+            self._closed = False
+            # Set the color space to xyb or rgb
+            self._streaming.set_color_space("rgb")
+            return
+
+        raise RuntimeError(
+            "The Hue bridge refused the streaming connection. Make sure no other app "
+            "(Hue Sync, the Hue app, another add-on) is streaming to the same "
+            f"Entertainment area, or restart the bridge. Last error: {last_error}"
         )
-        self._closed = False
 
-        # Start streaming messages to the bridge
-        self._streaming.start_stream()
-
-        # Set the color space to xyb or rgb
-        self._streaming.set_color_space("rgb")
+    @staticmethod
+    def _reset_area(config: Dict[str, Any], area_id: str) -> None:
+        """Ask the bridge to stop streaming on an Entertainment area (best effort)."""
+        try:
+            httpx.put(
+                f"https://{config['_ip_address']}/clip/v2/resource/entertainment_configuration/"
+                f"{area_id}",
+                headers={"hue-application-key": config["_username"]},
+                json={"action": "stop"},
+                timeout=5.0,
+                verify=False,  # Bridge uses a self-signed cert
+            )
+        except httpx.HTTPError as err:
+            logger.debug(f"Could not reset Entertainment area: {err}")
 
     def set_color(
         self,
