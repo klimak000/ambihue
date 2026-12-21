@@ -3,204 +3,237 @@
 [![Run SuperLinter](https://github.com/klimak000/ambihue/actions/workflows/superlinter.yml/badge.svg)](https://github.com/klimak000/ambihue/actions/workflows/superlinter.yml)
 [![Build Docker Image](https://github.com/klimak000/ambihue/actions/workflows/docker_build.yml/badge.svg)](https://github.com/klimak000/ambihue/actions/workflows/docker_build.yml)
 
-Program restores connection between Philips Ambilight TVs and the Hue Bridge by reading Ambilight data from the TV and forwarding it to Hue via the Entertainment Area API.
+AmbiHue restores the connection between Philips Ambilight TVs and the Hue Bridge by reading Ambilight color data from the TV and forwarding it to Hue lights via the Entertainment Area API.
 
-The Hue Entertainment Area provides low-latency color updates, offering significantly faster response times compared to standard light control via the Hue API.
+The Hue Entertainment Area provides low-latency color updates with smooth transitions.
 
-**It is possilbe to get 15 updates per second!**
-
-![preview](.github/images/preview.png)
-
+![preview](https://raw.githubusercontent.com/klimak000/ambihue/main/.github/images/preview.png)
 
 ```mermaid
-classDiagram
-    class TV {
-        ambilight data
-        share data via TV API
-    }
-
-    class AmbiHue {
-        read TV data
-        know light's positions
-        calculate lights colors
-        send to HueBridge
-    }
-
-    class HueBridge {
-        sync via entertainment area
-        low-latency
-    }
-
-    TV --> AmbiHue : ambilight data
-    AmbiHue --> HueBridge : light color updates
-
+flowchart LR
+    TV["Philips TV<br>(Ambilight data)"] --> AmbiHue["AmbiHue<br>(reads colors,<br>calculates per light)"]
+    AmbiHue --> Bridge["Hue Bridge<br>(Entertainment Area,<br>low-latency sync)"]
 ```
 
-## Setup user configuration
+---
 
-1. Copy config:
+## Home Assistant Add-on (Recommended)
 
+### Installation
+
+1. [![Add repository to Home Assistant](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fklimak000%2Fambihue)
+
+2. Go to **Settings → Add-ons → Add-on Store** and install **AmbiHue**
+
+### Quick Start
+
+1. Create an **Entertainment Area** in the Philips Hue app ([tutorial](https://www.youtube.com/watch?v=OlXapdkedus))
+2. **Press the button** on your Hue Bridge
+3. **Start** the add-on — it auto-discovers your TV and Bridge
+4. Check the **Log** tab for discovered lights, then configure positions in the **Configuration** tab
+
+### Auto-Discovery
+
+AmbiHue automatically discovers and configures devices when credentials are not yet set:
+
+| Device | Discovery Method |
+|--------|-----------------|
+| **Hue Bridge** | Philips cloud portal + direct HTTPS API (works in Docker). Press the Bridge button before or during startup. |
+| **Philips TV** | Home Assistant device registry (if `philips_js` integration exists), then SSDP network scan as fallback. |
+
+### TV Pairing
+
+Before requiring any pairing, AmbiHue probes for an Ambilight endpoint that works **without credentials** — first HTTPS on port 1926, then plain HTTP on port 1925. Many TVs (including many Android TVs) only enforce pairing on the HTTPS API while the HTTP API serves Ambilight data openly. If an open endpoint is found, AmbiHue switches to it automatically and **no pairing is needed at all**.
+
+| TV Type | Pairing |
+|---------|---------|
+| **Non-Android TV** | No authentication required. Connects automatically after discovery. |
+| **Android TV with open HTTP API** | Detected automatically (port 1925). No PIN needed. |
+| **Android TV, fully locked down** | PIN-based two-phase pairing (see below). |
+
+#### Android TV PIN Pairing
+
+If both endpoints require authentication, AmbiHue falls back to PIN pairing, handled in two phases:
+
+1. **Start the add-on** — a PIN code appears on your TV screen. The add-on saves a pairing key internally and exits.
+2. Go to **Settings → Add-ons → AmbiHue → Configuration** and enter the PIN in the `pairing_pin` field. Save.
+3. **Restart the add-on** — it pairs using the saved key and your PIN. Credentials are stored automatically.
+
+> The `pairing_pin` field is only used during initial setup. After successful pairing, it can be left empty.
+
+Stored credentials are verified against the TV on every startup. If the TV rejects them (for example after a factory reset), they are discarded and a new PIN pairing starts automatically.
+
+#### Manual no-credentials setup
+
+If auto-setup is skipped (credentials already present in config), you can point AmbiHue at the open HTTP API manually. Verify it works by opening `http://<tv-ip>:1925/6/ambilight/processed` in a browser — if you see JSON color data, configure:
+
+```yaml
+ambilight_tv:
+  protocol: "http://"
+  port: 1925
+  user: ""
+  password: ""
+```
+
+### Configure Light Positions
+
+After setup, check the **Log** tab for discovered lights:
+
+```text
+============================================================
+ENTERTAINMENT ZONES DISCOVERED
+============================================================
+Zone 0: Living Room
+  Lights:
+    [0] Hue Play Bar 1
+    [1] Hue Play Bar 2
+============================================================
+```
+
+Then configure `lights_setup` in the **Configuration** tab:
+
+```yaml
+lights_setup:
+  - name: "wall_left"
+    id: 0              # Light index from discovered list
+    positions: "0,1,2" # TV ambilight zones (comma-separated)
+  - name: "wall_right"
+    id: 1
+    positions: "12,13,14"
+```
+
+**Ambilight Zone Map** (positions 0–16):
+
+```text
+       [4]0T  [5]1T  [6]2T  [7]3T  [8]4T  [9]5T  [10]6T  [11]7T  [12]8T
+[3]3L                                                                [13]0R
+[2]2L                                                                [14]1R
+[1]1L                                                                [15]2R
+[0]0L                                                                [16]3R
+```
+
+Use [this video](https://youtu.be/8u4UzzJZAUg?t=66) to test color mapping.
+
+### Automation with TV State
+
+AmbiHue can start/stop automatically based on your TV's power state using Home Assistant automations. See [DOCS.md](DOCS.md#automation-with-home-assistant-tv-state) for setup instructions.
+
+### Tuning
+
+| Option | Default | Description |
+|--------|---------|-------------|
+| `refresh_rate_ms` | `0` | Delay between updates (0 = fastest) |
+| `transition_smoothing` | `0.5` | Color smoothing (0.0 = instant, 0.95 = very smooth) |
+| `idle_refresh_rate_ms` | `5000` | Poll rate when TV screen is black |
+| `black_screen_timeout_s` | `30` | Seconds of black before stopping Hue session |
+
+See [DOCS.md](DOCS.md#advanced-options) for all options.
+
+### Persistent Configuration
+
+AmbiHue saves discovered credentials to a separate state file (`/data/ambihue_state.json`) that persists across add-on restarts. Home Assistant overwrites the add-on's `options.json` on each restart, so AmbiHue merges saved state back into the config automatically.
+
+---
+
+## Standalone / Local Development
+
+For running outside Home Assistant:
+
+### Setup
+
+```bash
+cp userconfig.example.yaml userconfig.yaml
+pip3 install -r requirements.txt
+pip3 install .
+```
+
+Edit `userconfig.yaml` with your device details, or leave placeholder values for auto-discovery.
+
+### Hue Bridge
+
+1. Create an Entertainment Area in the Philips Hue app
+2. Run discovery (press Bridge button when prompted):
    ```bash
-   cp userconfig.example.yaml userconfig.yaml
+   ./ambihue.py --discover_hue --loglevel DEBUG
    ```
+3. Copy the printed values to `userconfig.yaml` under `hue_entertainment_group`
+4. Verify: `./ambihue.py --verify hue --loglevel DEBUG`
 
-1. Install `ambihue` repository
+### Philips TV
 
-   Activate virtual env
+1. Set the TV IP in `userconfig.yaml` under `ambilight_tv`, or leave as placeholder for SSDP discovery
+2. For Android TVs: run AmbiHue and enter the PIN when prompted in the terminal
+3. Verify: `./ambihue.py --verify tv --loglevel DEBUG`
 
+### Light Positions
+
+Configure lights in `userconfig.yaml`:
+
+```yaml
+lights_setup:
+  wall_left:
+    id: 0
+    positions: [0, 1, 3]
+  wall_right:
+    id: 1
+    positions: [10, 12, 13]
+```
+
+Run: `./ambihue.py --loglevel DEBUG`
+
+---
+
+## CLI Reference
+
+| Flag | Description |
+|------|-------------|
+| `--verify hue` | Test Hue Bridge connection (first light turns red) |
+| `--verify tv` | Test TV API connection |
+| `--discover_hue` | Discover Hue Bridge and print credentials |
+| `--loglevel LEVEL` | Set log level: `DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL` |
+
+---
+
+## Project Structure
+
+| Path | Description |
+|------|-------------|
+| `ambihue.py` | Entry point, auto-setup flow, config management |
+| `src/main.py` | Main loop: reads TV colors, sends to Hue |
+| `src/ambilight_tv.py` | Philips TV Ambilight API client |
+| `src/hue_entertainment.py` | Hue Entertainment Area streaming + bridge pairing |
+| `src/tv_discovery.py` | TV SSDP discovery, HA registry lookup, PIN pairing |
+| `src/config_loader.py` | YAML config loader with validation |
+| `src/color_mixer.py` | Color averaging for ambilight zones |
+| `src/colors.py` | Color utility functions |
+| `config.yaml` | Home Assistant add-on definition |
+| `userconfig.example.yaml` | Template for standalone config |
+| `Dockerfile` | Docker image for HA add-on |
+| `requirements.txt` | Python dependencies |
+
+---
+
+## Development
+
+### Local add-on testing
+
+1. Copy code to the HA add-ons directory:
    ```bash
-   pip3 install -r requirements.txt
-   pip3 install .
+   rsync -r ../ambihue root@<HA_IP>:/addons --stats
    ```
+2. Follow the [official local add-on guide](https://developers.home-assistant.io/docs/add-ons/tutorial#step-2-installing-and-testing-your-add-on)
+3. Bump `version` in `config.yaml` after each change for HA to detect updates
 
-### Setup Ambilight TV
+### Cross-platform Docker builds
 
-1. Setup IP, protocol, prot and API version.
+```bash
+docker run --rm --privileged multiarch/qemu-user-static --reset -p yes
+docker build --progress=plain --platform linux/arm64/v8 -t ambihue_test_arm8 .
+docker build --progress=plain --platform linux/arm/v7 -t ambihue_test_arm7 .
+```
 
-1. In case of problem use [`pylips` config discover feature](https://github.com/eslavnov/pylips/tree/master?tab=readme-ov-file#new-users)
-
-1. Verify connection by calling ambihue
-
-    ```bash
-    ./ambihue.py --verify tv --loglevel DEBUG
-    ```
-
-### Setup Hue Entertainment
-
-1. Create Entertainment area in Philips app. [See official tutorial](https://www.youtube.com/watch?v=OlXapdkedus)
-
-1. Get your bridge access data
-
-    ```bash
-    ./ambihue.py --discover_hue --loglevel DEBUG
-    ```
-
-   More information on [`hue-entertainment-pykit` repository readme.](https://github.com/hrdasdominik/hue-entertainment-pykit?tab=readme-ov-file#discovery-optional)
-
-1. Use printed values to fill config `hue_entertainment_group` config data
-1. Verify connection by calling ambihue
-
-    ```bash
-    ./ambihue.py --verify hue --loglevel DEBUG
-    ```
-
-   One of your lights should be red now.
-
-### Setup Light Position
-
-1. Add light configuration using the flat `A`–`F` slots in `lights_setup`:
-
-    ```yaml
-    lights_setup:
-      A_name: "left"
-      A_id: 0
-      A_positions: [2, 3, 4]
-      B_name: "right"
-      B_id: 1
-      B_positions: [12]
-    ```
-
-    `A_name`–`F_name` are optional. Omit each unused letter entirely; the number of supported light slots is six.
-
-    - `_name`: display/configuration name used by the application.
-    - `_id`: light number from the Hue Entertainment area (not the Hue light UUID).
-    - `_positions`: Ambilight indexes averaged for that light.
-
-    Positions index `[1-16]` table:
-
-    ```text
-    [4] 0Top  [5]1T  [6]2T  [7]3T  [8]4T  [9]5T  [10]6T  [11]7T  [12] 8Top
-    [3] 3Left  ↗    →          →        →       →       →      ↘ [13] 0Right
-    [2] 2Left  ↑                                               ↓ [14] 1Right
-    [1] 1Left  ↑                                               ↓ [15] 2Right
-    [0] 0Left  ↑                                               ↓ [16] 3Right
-    ```
-
-1. Use [this video to test colors](https://youtu.be/8u4UzzJZAUg?t=66)
-1. To verify config run ambihue
-
-    ```bash
-    ./ambihue.py --loglevel DEBUG
-    ```
-
-## Home Assistance Usage
-
-### Via UI
-
-1. [![Open your Home Assistant instance and show the add add-on repository dialog with a specific repository URL pre-filled.](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fklimak000%2Fambihue)
-1. Navigate to HA Addon and click `AmbiHue`
-
-    ![preview](.github/images/ha_store.png)
-
-1. Install addon and navigate to `Configuration` card
-
-1. Click `Options` 3 dots and click `Edit in YAML`
-
-1. For existing installations using the old nested light format, migrate `lights_setup` to the flat `A_name`–`F_name` format:
-
-    ```yaml
-    lights_setup:
-      A_name: "left"
-      A_id: 0
-      A_positions: [2, 3, 4]
-      B_name: "right"
-      B_id: 1
-      B_positions: [12]
-    ```
-
-    Keep only the lights you use. The `_name`, `_id`, and `_positions` fields shown in this YAML are only examples; use the actual `A_name`, `A_id`, `A_positions` pattern for each slot.
-
-1. Copy `userconfig.yaml` from setup stage
-
-   ```text
-   Note: Keep configuration files in sync.
-   ```
-
-   Whenever configuration changes, update all of these consistently:
-
-   - `userconfig.example.yaml` — local configuration template,
-   - `userconfig.yaml` — local configuration and deployed device configuration,
-   - `config.yaml` — Add-on `options` and `schema` sections for Home Assistant.
-
-   Keep the same field names and value types across all three files. Prefer copying the new structure from `userconfig.example.yaml`, filling in device details in `userconfig.yaml`, and mirroring the corresponding structure in `config.yaml`.
-
-
-### For Developers
-
-1. Upload code with configured `userconfig.yaml`:
-
-   ```bash
-   rsync -r ../ambihue root@111.222.333.444:/addons --stats
-   ```
-
-1. Use installed addon as local addon by [following official guide](https://developers.home-assistant.io/docs/add-ons/tutorial#step-2-installing-and-testing-your-add-on)
-
-1. Every upload requires `config.yaml`[`version`] update to make changes visible for HA.
-
-## Files structure
-
-- `.github` - GitHub and linters data
-- `.gitignore`
-- `build.yaml` - additional build options Home Assistance addon
-- `config.yaml` - Home Assistance addon config
-- `Dockerfile` - Home Assistance image
-- `pyproject.toml` - Python project config
-- `requirements.txt` - Python packages
-- `userconfig.example.yaml` - copy, rename to `userconfig.yaml`, fill up
-- `repository.yaml` - Home Assistance addon repository config
-
-## Validate code changes
-
-Run script
+### Code validation
 
 ```bash
 ./.github/verify_code.py
 ```
-
-### Test building for others platform
-
-   ```bash
-   docker run --rm --privileged multiarch/qemu-user-static --reset -p yes
-   docker build --progress=plain --debug --platform linux/arm64/v8 -t ambihue_test_arm8 .
-   docker build --progress=plain --debug --platform linux/arm/v7 -t ambihue_test_arm7 .
-   ```
